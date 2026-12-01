@@ -9,7 +9,6 @@ tests/
 results/
 docs/
 logs/
-deploy/
 data/*
 !data/demo/
 *.db

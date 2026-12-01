@@ -96,7 +96,6 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 
 ./start_server.sh                 # --bg runs it detached, logging to logs/server.log
-deploy/smoke_test.sh --reset      # health and three demo images: needs a server started with VLLM_SR_API_KEY (below)
 ```
 
 Then open <http://localhost:8601>. The server listens on 127.0.0.1 only; from a laptop use an SSH tunnel
@@ -117,8 +116,8 @@ is respected, the availability checks are free GETs, and no model call is made a
 The `Dockerfile` builds a Docker Space image with the demo server only: `app/`, `web/` and `data/demo/`, listening on
 port 7860, with a fresh database and upload folder in `/tmp` on every start. To deploy:
 
-1. Create a Docker Space and push the `Dockerfile`, `requirements.txt`, `app/`, `web/` and `data/demo/` with
-   `deploy/space/README.md` as the Space's `README.md`.
+1. Create a Docker Space and push the `Dockerfile`, `requirements.txt`, `app/`, `web/` and `data/demo/`, with a
+   `README.md` whose front matter sets `sdk: docker` and `app_port: 7860`.
 2. Nothing else is required: visitors enter their own key. Optionally add **`VLLM_SR_API_KEY` as a Space secret**
    (not a variable: variables are public) to let visitors run the demo without a key, on your quota.
 3. Optional Space variables: `LANDING_URL` (the demos landing page; the top bar then links back to it). The image
@@ -128,33 +127,9 @@ port 7860, with a fresh database and upload folder in `/tmp` on every start. To 
 
 The page footer tells visitors that uploads are processed by the hosted vllm-sr API (research and evaluation use).
 
-## Local stack (optional)
-
-`deploy/` still runs everything on one local GPU (ROCm) instead of the hosted API: d3-mini in a local vllm-sr Router on :8899,
-Qwen 27B and Qwen 4B in vLLM containers (the demo's history; see git history before the `hosted-api` branch for the
-full instructions). `deploy/common.sh` points the server at the local Router with the local model names
-(`D3_MODEL=vllm-sr/d3-mini`, `EXTRACT_MODEL=qwen27b`, `MESSAGE_MODEL=qwen4b`, `WARM_UP=1`); no key is needed when
-`ROUTER_URL` is on localhost. Note that the D3 checks in `app/check.py` are now tuned for d3-flash (below); the d3-mini
-thresholds are in `bench/d3_flash_tune.py` (`MINI_CHECKS`).
-
-```bash
-python3 -m venv .venv-sr && .venv-sr/bin/pip install --pre vllm-sr==0.5.0.dev20261015074033
-deploy/download_models.sh        # Qwen 27B, Qwen 4B, d3-mini (~75 GB)
-deploy/up.sh                     # containers, Router, then the demo server; deploy/down.sh stops them
-```
-
-| File in `deploy/` | What it does |
-|---|---|
-| `router.yaml` | vllm-sr config: d3-mini on `/v1/systemone`, `qwen27b` and `qwen4b` as vLLM backends, listener on 127.0.0.1:8899. |
-| `serve_qwen.sh <qwen27b\|qwen4b>` | One vLLM container (`rid-qwen27b` on :8102 with image input, `rid-qwen4b` on :8104 text only). |
-| `download_models.sh` | `hf download` of the three models. |
-| `up.sh` / `down.sh` | Checks (rocm-smi, Docker, free GPU memory, ports, models), start/stop, wait for health, start the demo server. |
-| `smoke_test.sh` | `/health` must be ok, then demo images through `POST /api/check`, routes checked against `data/demo/labels.json`. Works against either setup (`PORT` picks the demo server). |
-
 ## Configuration
 
-Environment variables of the demo server (`app/server.py`, `app/gate.py`, `app/health.py`; `start_server.sh` and
-`deploy/up.sh` pass them through):
+Environment variables of the demo server (`app/server.py`, `app/gate.py`, `app/health.py`; `start_server.sh` passes them through):
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -180,9 +155,7 @@ Environment variables of the demo server (`app/server.py`, `app/gate.py`, `app/h
 | `HEALTH_INTERVAL` | 60 | Seconds between availability checks (two free GETs, no model call). |
 | `BREAKER_FAILS`, `BREAKER_S` | 3, 30 | Failures in a row that mark a model down, and for how many seconds. |
 
-The page also accepts `?theme=light` or `?theme=dark` on arrival (used by the landing page link). Local stack script
-variables: `DOCKER` (default `docker`), `VLLM_SR` (default `.venv-sr/bin/vllm-sr`), `GPU` (index, default 0),
-`HF_HOME`, `GPU_UTIL_27B` / `GPU_UTIL_4B` (default 0.62 / 0.08), `HF_TOKEN` (only if a model is gated).
+The page also accepts `?theme=light` or `?theme=dark` on arrival (used by the landing page link).
 
 ## Many visitors and limits
 
@@ -242,8 +215,7 @@ events, the pre-flight refusal, the circuit breaker, the template fallback, a fa
 error text reaches the page. `tests/test_keys.py` covers key format checks, the hosted API's error codes mapped to plain messages (401, 403, 429
 quota and rate, timeout, unreachable, sk-pt keys), key errors mid-run, `no_key` gating, CORS on `POST /api/key/check`,
 and greps the server log, the database and every response for the keys afterwards. `bench/load_test.py` runs parallel visitors against the stub with the Space's settings and checks
-routes, isolation, database consistency, memory and disk after cleanup. `deploy/smoke_test.sh` and
-`bench/e2e_demo.py` check the real models.
+routes, isolation, database consistency, memory and disk after cleanup. `bench/e2e_demo.py` checks the real models.
 
 ## Repo layout
 
@@ -254,7 +226,6 @@ web/          built UI (committed), served at /
 ui/           UI source (React 19, Arc components, Vite); npm run build writes web/
 docs/         API.md (HTTP and SSE contract), UI.md (page), demo.gif
 data/demo/    the 24 demo images and labels.json
-deploy/       smoke test; the optional local stack (model servers, Router config, up/down); space/README.md for the Space
 bench/        tuning, data-building and load-test scripts (extras in requirements-bench.txt)
 results/      raw results behind the findings below
 tests/        test_multiuser.py
@@ -358,7 +329,7 @@ misread prices and a misread date on small web thumbnails.
 soft focus) and 10 bad images (blurry, crumpled, faded print, a pile, a blank form, a cut-off, a hand shadow, a chat
 screenshot, a dog photo, and the sticky note). A batch run (`app/run_batch.py`, `bench/score_batch.py`, before the
 sticky-note image) routed 23/23, read totals and line items right on 12/12 good receipts, with D3 at 52-224 ms, the
-Qwen 4B message at 142-238 ms and Qwen 27B at 2.2-6.9 s. With the added-text check, `deploy/smoke_test.sh --all`
+Qwen 4B message at 142-238 ms and Qwen 27B at 2.2-6.9 s. With the added-text check, the demo set
 routes all 24 as labelled and the 27B reads the right total on all 14 receipts it reads. With the six-question check
 the crumpled photo (04) and the faded and creased CORD receipt (07) are readable and labelled `extract`: 14 extract,
 1 review (soft focus) and 9 reject.

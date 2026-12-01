@@ -14,8 +14,7 @@ RUN useradd -m -u 1000 user
 WORKDIR /home/user/app
 
 COPY requirements.txt .
-# huggingface_hub is only for downloading models for the local stack (deploy/)
-RUN grep -v '^huggingface_hub' requirements.txt > /tmp/req.txt && pip install --no-cache-dir -r /tmp/req.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --chown=user app/ app/
 COPY --chown=user web/ web/

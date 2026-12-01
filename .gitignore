@@ -22,10 +22,6 @@ data/tampered/
 data/raw/good/imgres.html
 results/*.db
 
-# Router state created by deploy/up.sh (vllm-sr writes its runtime config, logs and model cache here)
-deploy/.vllm-sr/
-deploy/models/
-deploy/.state
 
 # Secrets and local settings
 .env
