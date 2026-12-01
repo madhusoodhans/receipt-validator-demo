@@ -139,7 +139,10 @@ def test_check_codes():
             n = SEEN["posts"]
             s, b = keys.check_key(k)
             assert s == status and b.get("code") == code, (k, s, b)
-            assert SEEN["posts"] - n == 2, "one System One and one System Two call per check"
+            if code == "unreachable":   # a gateway error or dropped connection gets one retry
+                assert 2 <= SEEN["posts"] - n <= 4, "at most one retry per call when the API is unreachable"
+            else:
+                assert SEEN["posts"] - n == 2, "one System One and one System Two call per check"
             assert k not in json.dumps(b), "the key is never echoed"
             if code:
                 assert b["message"] and not b["ok"]

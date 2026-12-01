@@ -104,12 +104,21 @@ def shape(key):
 
 
 def _call(url, body, key, session=requests):
-    """One tiny call: None when it succeeded, else (code, retry seconds)."""
-    try:
-        r = session.post(url, json=body, timeout=CHECK_TIMEOUT, headers={"Authorization": f"Bearer {key}"})
-    except requests.RequestException as e:
-        print(f"key check: {urlparse(url).path} {type(e).__name__}", flush=True)
-        return "unreachable", None
+    """One tiny call: None when it succeeded, else (code, retry seconds). A passing gateway error (502/503/504) or a
+    dropped connection gets one retry after a second."""
+    for attempt in (1, 2):
+        try:
+            r = session.post(url, json=body, timeout=CHECK_TIMEOUT, headers={"Authorization": f"Bearer {key}"})
+        except requests.RequestException as e:
+            print(f"key check: {urlparse(url).path} {type(e).__name__}", flush=True)
+            if attempt == 1:
+                time.sleep(1)
+                continue
+            return "unreachable", None
+        if r.status_code not in (502, 503, 504) or attempt == 2:
+            break
+        print(f"key check: {urlparse(url).path} HTTP {r.status_code}, trying once more", flush=True)
+        time.sleep(1)
     if r.status_code < 400:
         return None
     try:
